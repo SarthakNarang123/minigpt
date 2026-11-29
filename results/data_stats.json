@@ -1,0 +1,16 @@
+{
+  "shakespeare": {
+    "vocab_size": 1024,
+    "train_tokens": 411158,
+    "val_tokens": 49420,
+    "val_bytes_per_token": 2.256980979360583,
+    "seconds": 10.1
+  },
+  "tinystories": {
+    "vocab_size": 2048,
+    "train_tokens": 4698516,
+    "val_tokens": 572850,
+    "val_bytes_per_token": 3.649800122196037,
+    "seconds": 25.7
+  }
+}
