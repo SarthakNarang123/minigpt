@@ -7,7 +7,7 @@ name = "minigpt"
 version = "0.1.0"
 description = "A from-scratch decoder-only transformer and byte-level BPE tokenizer, with a measured CPU-scale study."
 requires-python = ">=3.10"
-dependencies = ["torch", "numpy", "matplotlib", "scipy"]
+dependencies = ["torch", "numpy", "matplotlib"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -38,3 +38,25 @@ laptop scale (CPU only, shared with other jobs, torch capped at 3 threads).
 ### Compute notes
 - Throughput with 3 threads while other jobs run: ~3k train tokens/s for a 0.8M-param model at
   context 128 (1.3 s/step at batch 32). This is why every run is small (batch 16, 1000-1500 steps).
+
+### Results (runs finished the same day; ~4.2 h of CPU on 3 shared threads)
+- **Scaling** (`results/scaling.csv`): five TinyStories models, 57k to 2.67M non-embedding params, all
+  on the same 3.1M tokens. Loss falls 3.41 to 2.72. A log-log line fits extremely well (alpha = 0.059,
+  R^2 0.999), but with 5 points and a fixed token budget that tightness says little about the true
+  functional form; it is just "no curvature visible yet in this range".
+- **Ablations** (`results/ablations.csv`): RoPE > learned (0.25 nats) > none (0.35 nats). Head count
+  1/2/4/8 indistinguishable. Post-LN seed 0 sat on a plateau at ~5.72 (near unigram entropy) for
+  ~250 steps, then partly recovered to 4.59; seed 1 trained fine (3.60). Same lr/warmup as pre-LN,
+  which never showed this. Consistent with Xiong et al. (2020): post-LN needs gentler warmup.
+- **KV cache** (`results/kvcache.json`): speed-up grows with generated length, 2.6-2.7x at 128 tokens,
+  5.5x/7.1x at 511 tokens (1M/3M params). Cached tok/s stays roughly flat with length as expected.
+  Absolute tok/s (~60-100) is low because Python overhead per step dominates at this model size.
+- **Training throughput is not comparable across runs**: e.g. the no-position run logged 2.3k tok/s vs
+  6k for RoPE, which is impossible to attribute to the model (it does strictly less work); other
+  sessions were training at the same time. Throughput numbers are kept in the JSON only as logs.
+
+### Ideas for phase 2
+- 3-5 seeds for every ablation; post-LN with a warmup/lr sweep to map where it becomes stable.
+- Longer runs for learned vs RoPE (does the gap close?).
+- Scaling: vary tokens too (2-3 budgets) to separate under-training from capacity; add bits/byte.
+- Profile generation to separate Python overhead from matmul time.
