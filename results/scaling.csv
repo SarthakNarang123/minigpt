@@ -1,0 +1,6 @@
+name,d_model,n_layer,n_head,params_non_embedding,params_total,final_val_loss,wall_s
+scale_xs,48,2,4,56640,154944,3.4064,263
+scale_s,64,3,4,150080,281152,3.2344,497
+scale_m,96,4,4,447552,644160,3.0285,827
+scale_l,128,5,4,991616,1253760,2.8885,1308
+scale_xl,192,6,6,2669568,3062784,2.72,3117
