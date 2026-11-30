@@ -1,5 +1,7 @@
 # minigpt: a from-scratch GPT and a measured CPU-scale study
 
+**[Technical report (PDF, 27 pp.)](report/minigpt-report.pdf) · [One-pager (PDF)](onepager/minigpt-onepager.pdf)**
+
 This repo has a decoder-only transformer and a byte-level BPE tokenizer, both written from basic PyTorch ops.
 It does not use `nn.Transformer`, `nn.MultiheadAttention`, `scaled_dot_product_attention` or Hugging Face.
 All training ran on a 4-core laptop CPU that other jobs were also using.
@@ -31,25 +33,33 @@ Treat this exponent with caution:
 
 The exponent describes *this* setup. It is not a scaling law for language models in general.
 
-**Ablations (TinyShakespeare, 434k-parameter model, best validation loss, 2 seeds)**: [`results/ablations.csv`](results/ablations.csv)
+**Ablations (TinyShakespeare, 434k-parameter model, best validation loss)**: [`results/ablations.csv`](results/ablations.csv)
 
-| variant (one change from baseline) | seed 0 | seed 1 | mean |
+| variant (one change from baseline) | seeds | mean ± s.d. | bits/byte |
 |---|---|---|---|
-| **baseline**: RoPE, pre-LN, 4 heads | 3.563 | 3.551 | **3.557** |
-| learned absolute positions | 3.820 | 3.800 | 3.810 |
-| no positional encoding | 3.905 | 3.902 | 3.904 |
-| post-LN | 4.589 | 3.597 | 4.093 |
-| 1 head | 3.556 | 3.548 | 3.552 |
-| 2 heads | 3.558 | 3.527 | 3.543 |
-| 8 heads | 3.559 | 3.537 | 3.548 |
+| **baseline**: RoPE, pre-LN, 4 heads | 3 | **3.548 ± 0.016** | 2.267 |
+| learned absolute positions | 3 | 3.800 ± 0.019 | 2.428 |
+| no positional encoding | 3 | 3.897 ± 0.011 | 2.490 |
+| post-LN (lr 3e-3, 50 warmup steps) | 3 | 3.967 ± 0.542 | 2.534 |
+| 1 head | 2 | 3.552 ± 0.005 | 2.269 |
+| 2 heads | 2 | 3.543 ± 0.022 | 2.263 |
+| 8 heads | 2 | 3.548 ± 0.015 | 2.267 |
 
 ![ablations](results/figures/ablations.png)
 
 What the ablations show, at this scale and training length (1000 steps, about 5 epochs):
-- **Positional information matters, and RoPE helps most.** RoPE beats learned positions by 0.25 nats and no positional encoding by 0.35 nats. Both gaps are far larger than the spread between seeds (about 0.01–0.03).
-- **A model with no positional encoding still learns.** It lands well below the loss of a model that ignores order. The causal mask leaks position (Haviv et al., 2022).
-- **Post-LN is unstable at this learning rate (3e-3 with 50 warmup steps).** Seed 0 stalled at about 5.7 for 250 steps before partly recovering. Seed 1 trained normally but still finished behind pre-LN. This matches the known warm-up sensitivity of post-LN (Xiong et al., 2020). Two seeds are not enough to give a failure rate.
-- **The number of heads (1, 2, 4 or 8 at fixed width 96) made no measurable difference.** All four are within the spread between seeds.
+- **Positional information matters, and RoPE helps most.** RoPE beats learned positions by 0.25 nats, and learned positions beat no positional encoding by 0.10 nats. Every seed keeps this order.
+- **A model with no positional encoding still learns.** It reaches 3.90, far below the 5.76-nat unigram entropy that a model ignoring context would get. The causal mask leaks position (Haviv et al., 2022).
+- **The number of heads (1 to 8 at fixed width 96) made no measurable difference.**
+
+**Post-LN stability sweep (peak lr × warmup, 3 seeds per post-LN cell)**: [`results/ln_sweep.csv`](results/ln_sweep.csv)
+- **The failure.** With a 50-step warmup at lr 3e-3, 2 of 3 post-LN seeds stalled on the unigram-entropy plateau (5.75 nats) for 350 and 50 steps.
+- **The escape.** The seed with gradient logging escaped with a pre-clip gradient spike of 22.5, against a clip threshold of 1.0.
+- **The fix.** A 300-step warmup at the same peak lr removed the stall in every seed. Post-LN then matched pre-LN (3.540 vs 3.538).
+- **Lowering the lr instead also prevented stalls, but cost 0.13–0.19 nats** within the 1000-step budget.
+- **Pre-LN never stalled** (0 of 6 runs).
+
+![postln](results/figures/postln_failure.png)
 
 **KV cache (generation, batch 1, context 512, random-init weights)**: [`results/kvcache.json`](results/kvcache.json)
 
@@ -104,9 +114,14 @@ cd experiments
 ..\.venv\Scripts\python prepare_data.py       # trains both tokenizers, caches tokens
 ..\.venv\Scripts\python exp_ablations.py      # 14 runs, about 2.5 h on 3 shared threads
 ..\.venv\Scripts\python exp_scaling.py        # 5 runs, about 1.7 h
+..\.venv\Scripts\python exp_phase2.py 0       # phase 2: 3rd seed + post-LN sweep, 16 runs split
+..\.venv\Scripts\python exp_phase2.py 1       #   over two 1-thread processes, ~10-11 min per run
 ..\.venv\Scripts\python exp_kvcache.py
 ..\.venv\Scripts\python sample.py
 ..\.venv\Scripts\python make_figures.py
+cd ..
+.venv\Scripts\python report\make_numbers.py          # every number in the report -> report/numbers.typ
+..\_tools\.venv\Scripts\python report\compile.py     # report + one-pager PDFs (Typst)
 ```
 
 Requirements:
@@ -121,7 +136,7 @@ Requirements:
 
 ## Limitations
 
-- **Few seeds.** Ablations use 2 seeds, and the scaling sweep uses 1.
+- **Few seeds.** Key ablations use 3 seeds, head count uses 2, and the scaling sweep uses 1.
 - **Short training.** Runs are short (1000–1500 steps), so conclusions are about this training length. Learned positions, for example, might close the gap with longer training.
 - **Not compute-optimal.** The scaling sweep uses a fixed token budget with 5 points.
 - **Training throughput isn't comparable between runs.** The CPU was shared, so the `train_tok_per_s` values in `results/ablations.csv` are confounded by other jobs.
