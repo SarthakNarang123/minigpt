@@ -182,13 +182,29 @@ def sweep_runs(runs: dict, ln: str, lr: float, wu: int) -> list:
     return [r for k, r in sorted(runs.items()) if k.startswith(prefix)]
 
 
-def stalled(r: dict, threshold: float = 5.0, at_step: int = 200) -> bool:
-    """A run 'stalled' if its validation loss is still above `threshold` nats at step `at_step`.
+UNIGRAM_H = None  # set in __main__: unigram entropy of the Shakespeare training tokens (nats)
 
-    5.0 nats is well below the unigram plateau (~5.7) and well above every non-stalled run at
-    step 200 (~4.2), so the classification does not hinge on the exact threshold.
+
+def plateau_steps(r: dict, tol: float = 0.15, flat: float = 0.03) -> int:
+    """Number of training steps a run spent stuck on the unigram-entropy plateau.
+
+    An evaluation interval counts as "on the plateau" if the validation loss at both of its ends
+    is within `tol` nats of the unigram entropy and changed by less than `flat` nats over the
+    interval. Such a model predicts token frequencies but is not yet using context.
+    A first version of this rule ("loss above 5.0 at step 200") wrongly flagged runs with a long
+    warmup that were still falling steeply, so the rule now requires the loss to be flat.
     """
-    return any(s == at_step and v > threshold for s, v in zip(r["step"], r["val_loss"]))
+    st, v = r["step"], r["val_loss"]
+    n = 0
+    for i in range(1, len(v)):
+        on = abs(v[i] - UNIGRAM_H) < tol and abs(v[i - 1] - UNIGRAM_H) < tol and abs(v[i] - v[i - 1]) < flat
+        n += (st[i] - st[i - 1]) if on else 0
+    return n
+
+
+def stalled(r: dict) -> bool:
+    """A run stalled if it sat on the unigram plateau for at least one evaluation interval."""
+    return plateau_steps(r) > 0
 
 
 def ln_sweep(runs: dict, summary: dict) -> None:
@@ -201,16 +217,18 @@ def ln_sweep(runs: dict, summary: dict) -> None:
             b = [r["best_val_loss"] for r in rs]
             rows.append({"ln": ln, "lr": lr, "warmup": wu, "n": len(rs), "best_vals": b,
                          "mean": float(np.mean(b)), "sd": float(np.std(b, ddof=1)) if len(b) > 1 else float("nan"),
-                         "n_stalled": sum(stalled(r) for r in rs)})
+                         "n_stalled": sum(stalled(r) for r in rs),
+                         "plateau_steps": [plateau_steps(r) for r in rs]})
     if not rows:
         return
     summary["ln_sweep"] = rows
     with open(RES / "ln_sweep.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["ln", "lr", "warmup", "n_seeds", "best_val_mean", "best_val_sd", "n_stalled", "best_vals"])
+        w.writerow(["ln", "lr", "warmup", "n_seeds", "best_val_mean", "best_val_sd", "n_stalled", "plateau_steps", "best_vals"])
         for r in rows:
             w.writerow([r["ln"], r["lr"], r["warmup"], r["n"], round(r["mean"], 4), round(r["sd"], 4),
-                        r["n_stalled"], " ".join(f"{v:.4f}" for v in r["best_vals"])])
+                        r["n_stalled"], " ".join(str(x) for x in r["plateau_steps"]),
+                        " ".join(f"{v:.4f}" for v in r["best_vals"])])
 
     fig, ax = plt.subplots(figsize=(6.4, 3.8))
     for ln, color, dx in (("pre", ORANGE, -0.15), ("post", BLUE, 0.15)):
@@ -244,7 +262,7 @@ def ln_sweep(runs: dict, summary: dict) -> None:
     axes[0].set(xlabel="step", ylabel="validation loss", title="lr 3e-3, warmup 50 (dotted: stalled)")
     axes[1].set(xlabel="step", ylabel="mean pre-clip gradient norm", yscale="log",
                 title="gradient norm (seed-2 runs log it)")
-    axes[0].legend(fontsize=7)
+    axes[0].legend(fontsize=7, loc="center right")
     axes[1].legend(fontsize=7)
     fig.tight_layout()
     fig.savefig(FIG / "postln_failure.png")
@@ -277,7 +295,7 @@ if __name__ == "__main__":
     summary: dict = {}
     loss_curves(runs, summary)
     scaling(runs, summary)
-    summary["shakespeare_unigram_entropy"] = unigram_entropy("shakespeare")
+    summary["shakespeare_unigram_entropy"] = UNIGRAM_H = unigram_entropy("shakespeare")
     ablations(runs, summary)
     ln_sweep(runs, summary)
     kvcache(summary)
