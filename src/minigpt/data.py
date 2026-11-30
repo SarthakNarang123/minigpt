@@ -80,6 +80,22 @@ def load_dataset(name: str, verbose: bool = True) -> TokenData:
     return TokenData(train, val, tok)
 
 
+def eval_bytes_per_token(data: np.ndarray, tokenizer: BPETokenizer, batch_size: int, block_size: int,
+                         n_batches: int, seed: int = 1234) -> float:
+    """Average UTF-8 bytes per *target* token in the fixed validation batches used by ``train``.
+
+    Re-creates exactly the batches ``train`` scores (same generator seed and call order), so
+    ``loss_nats / ln(2) / bytes_per_token`` is the exact bits-per-byte on that evaluation text.
+    """
+    g = torch.Generator().manual_seed(seed)
+    n_bytes = n_tok = 0
+    for _ in range(n_batches):
+        _, y = get_batch(data, batch_size, block_size, g)
+        n_bytes += sum(len(tokenizer.vocab[int(t)]) for t in y.view(-1))
+        n_tok += y.numel()
+    return n_bytes / n_tok
+
+
 def get_batch(
     data: np.ndarray, batch_size: int, block_size: int, generator: torch.Generator
 ) -> tuple[torch.Tensor, torch.Tensor]:

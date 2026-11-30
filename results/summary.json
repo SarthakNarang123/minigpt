@@ -9,6 +9,7 @@
   "final_val": 2.7199782967567443,
   "final_train": 2.634234642982483
  },
+ "tinystories_eval_bytes_per_token": 3.6598388671875,
  "scaling_fit": {
   "alpha": 0.05868450366034765,
   "alpha_se": 0.0008116862461942586,
@@ -17,55 +18,99 @@
   "n_points": 5,
   "caveat": "few points, fixed token budget (not compute-optimal), no irreducible term"
  },
+ "shakespeare_unigram_entropy": 5.760136152709815,
+ "shakespeare_eval_bytes_per_token": 2.25830078125,
  "ablation_rope": {
   "best_val_mean": 3.556918674707413,
+  "best_val_sd": 0.0079563387626017,
   "seeds": [
    3.562544655799866,
    3.55129269361496
-  ]
+  ],
+  "bpb_mean": 2.2723053436687684
  },
  "ablation_learned": {
   "best_val_mean": 3.810063600540161,
+  "best_val_sd": 0.013778597138963138,
   "seeds": [
    3.8198065400123595,
    3.8003206610679627
-  ]
+  ],
+  "bpb_mean": 2.4340246913116275
  },
  "ablation_nopos": {
   "best_val_mean": 3.903515911102295,
+  "best_val_sd": 0.0021499950362377264,
   "seeds": [
    3.905036187171936,
    3.901995635032654
-  ]
+  ],
+  "bpb_mean": 2.4937258551809416
  },
  "ablation_postln": {
   "best_val_mean": 4.0927454173564914,
+  "best_val_sd": 0.7015477888847245,
   "seeds": [
    4.588814616203308,
    3.596676218509674
-  ]
+  ],
+  "bpb_mean": 2.6146134147697433
  },
  "ablation_heads1": {
   "best_val_mean": 3.5518490791320803,
+  "best_val_sd": 0.005169243534903473,
   "seeds": [
    3.555504286289215,
    3.548193871974945
-  ]
+  ],
+  "bpb_mean": 2.269066678360511
  },
  "ablation_heads2": {
   "best_val_mean": 3.542614161968231,
+  "best_val_sd": 0.02240121857093422,
   "seeds": [
    3.558454215526581,
    3.5267741084098816
-  ]
+  ],
+  "bpb_mean": 2.263167035006568
  },
  "ablation_heads8": {
   "best_val_mean": 3.5480636119842526,
+  "best_val_sd": 0.015404858576865153,
   "seeds": [
    3.558956491947174,
    3.5371707320213317
-  ]
+  ],
+  "bpb_mean": 2.2666483668906827
  },
+ "ln_sweep": [
+  {
+   "ln": "pre",
+   "lr": 0.003,
+   "warmup": 50,
+   "n": 2,
+   "best_vals": [
+    3.562544655799866,
+    3.55129269361496
+   ],
+   "mean": 3.556918674707413,
+   "sd": 0.0079563387626017,
+   "n_stalled": 0
+  },
+  {
+   "ln": "post",
+   "lr": 0.003,
+   "warmup": 50,
+   "n": 2,
+   "best_vals": [
+    4.588814616203308,
+    3.596676218509674
+   ],
+   "mean": 4.0927454173564914,
+   "sd": 0.7015477888847245,
+   "n_stalled": 1
+  }
+ ],
  "kvcache": [
   {
    "model": "d128_L4",

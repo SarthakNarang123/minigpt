@@ -11,6 +11,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+from minigpt.data import eval_bytes_per_token, load_dataset  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
 FIG = RES / "figures"
@@ -76,17 +78,38 @@ def scaling(runs: dict, summary: dict) -> None:
     fig.tight_layout()
     fig.savefig(FIG / "scaling.png")
     plt.close(fig)
+    bpt_ts = bytes_per_token("tinystories")
+    summary["tinystories_eval_bytes_per_token"] = bpt_ts
     with open(RES / "scaling.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["name", "d_model", "n_layer", "n_head", "params_non_embedding", "params_total",
-                    "final_val_loss", "wall_s"])
+                    "final_val_loss", "bpb", "wall_s"])
         for r in rs:
             m = r["model"]
             w.writerow([r["name"], m["d_model"], m["n_layer"], m["n_head"], r["params_non_embedding"],
-                        r["params_total"], round(r["final_val_loss"], 4), round(r["wall_s"])])
+                        r["params_total"], round(r["final_val_loss"], 4), round(bpb(r["final_val_loss"], bpt_ts), 4), round(r["wall_s"])])
     summary["scaling_fit"] = {"alpha": float(alpha), "alpha_se": alpha_se, "log_a": float(coef[0]),
                               "r2_loglog": float(r2), "n_points": len(n),
                               "caveat": "few points, fixed token budget (not compute-optimal), no irreducible term"}
+
+
+def bytes_per_token(dataset: str, batch_size: int = 16, block_size: int = 128, n_batches: int = 20) -> float:
+    """Exact bytes per scored token in the fixed validation batches (see data.eval_bytes_per_token)."""
+    d = load_dataset(dataset)
+    return eval_bytes_per_token(d.val, d.tokenizer, batch_size, block_size, n_batches)
+
+
+def bpb(loss_nats, bpt: float):
+    """Convert nats per token to bits per byte: divide by ln 2 (nats -> bits) and by bytes per token."""
+    return loss_nats / np.log(2) / bpt
+
+
+def unigram_entropy(dataset: str) -> float:
+    """Entropy (nats) of the training-set token frequencies: the loss of the best context-free model."""
+    d = load_dataset(dataset)
+    p = np.bincount(d.train, minlength=d.tokenizer.vocab_size) / len(d.train)
+    p = p[p > 0]
+    return float(-(p * np.log(p)).sum())
 
 
 def ablations(runs: dict, summary: dict) -> None:
@@ -97,19 +120,28 @@ def ablations(runs: dict, summary: dict) -> None:
     order = [v for v in ABL_ORDER if v in groups]
     if not order:
         return
+    bpt = bytes_per_token("shakespeare")
+    summary["shakespeare_eval_bytes_per_token"] = bpt
     best = {v: [r["best_val_loss"] for r in groups[v]] for v in order}
+    mean = {v: float(np.mean(best[v])) for v in order}
+    # Sample standard deviation across seeds (ddof=1); undefined for a single seed.
+    std = {v: float(np.std(best[v], ddof=1)) if len(best[v]) > 1 else float("nan") for v in order}
     lo = min(min(b) for b in best.values())
     hi = max(max(b) for b in best.values())
 
     fig, ax = plt.subplots(figsize=(8, 3.9))
-    ax.bar(range(len(order)), [np.mean(best[v]) for v in order],
-           color=[ORANGE if v == "rope" else BLUE for v in order], alpha=0.85)
+    x = np.arange(len(order))
+    ax.bar(x, [mean[v] for v in order], yerr=[std[v] if len(best[v]) > 1 else 0 for v in order],
+           capsize=4, color=[ORANGE if v == "rope" else BLUE for v in order], alpha=0.85,
+           error_kw={"elinewidth": 1, "ecolor": "black"})
     for i, v in enumerate(order):
-        ax.plot([i] * len(best[v]), best[v], "k.", ms=7)
-    ax.set_ylim(lo - 0.08, hi + 0.04)
-    ax.set_xticks(range(len(order)), [ABL_LABELS[v] for v in order], fontsize=8)
+        ax.plot([i + 0.18] * len(best[v]), best[v], "k.", ms=6)
+    ax.set_ylim(lo - 0.08, hi + 0.06)
+    ax.set_xticks(x, [ABL_LABELS[v] + f"\n(n={len(best[v])})" for v in order], fontsize=8)
     ax.set_ylabel("best validation loss (nats/token)")
-    ax.set_title("TinyShakespeare ablations (bars: mean over seeds; dots: each seed)")
+    ax.set_title("TinyShakespeare ablations (bar: mean, error bar: 1 s.d. over seeds, dots: seeds)", fontsize=9.5)
+    sec = ax.secondary_yaxis("right", functions=(lambda y: bpb(y, bpt), lambda b: b * np.log(2) * bpt))
+    sec.set_ylabel("bits per byte")
     fig.tight_layout()
     fig.savefig(FIG / "ablations.png")
     plt.close(fig)
@@ -127,14 +159,96 @@ def ablations(runs: dict, summary: dict) -> None:
 
     with open(RES / "ablations.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["variant", "n_seeds", "best_val_mean", "best_val_min", "best_val_max", "final_val_mean",
-                    "params_total", "train_tok_per_s_mean"])
+        w.writerow(["variant", "n_seeds", "best_val_mean", "best_val_sd", "best_val_min", "best_val_max",
+                    "bpb_mean", "final_val_mean", "params_total"])
         for v in order:
-            w.writerow([v, len(best[v]), round(float(np.mean(best[v])), 4), round(min(best[v]), 4),
-                        round(max(best[v]), 4), round(float(np.mean([r["final_val_loss"] for r in groups[v]])), 4),
-                        groups[v][0]["params_total"],
-                        round(float(np.mean([r["train_tokens_per_s"] for r in groups[v]])))])
-            summary[f"ablation_{v}"] = {"best_val_mean": float(np.mean(best[v])), "seeds": best[v]}
+            w.writerow([v, len(best[v]), round(mean[v], 4), round(std[v], 4), round(min(best[v]), 4),
+                        round(max(best[v]), 4), round(bpb(mean[v], bpt), 4),
+                        round(float(np.mean([r["final_val_loss"] for r in groups[v]])), 4),
+                        groups[v][0]["params_total"]])
+            summary[f"ablation_{v}"] = {"best_val_mean": mean[v], "best_val_sd": std[v], "seeds": best[v],
+                                        "bpb_mean": bpb(mean[v], bpt)}
+
+
+SWEEP_CELLS = [(3e-3, 50), (3e-3, 300), (1e-3, 50), (1e-3, 300)]
+
+
+def sweep_runs(runs: dict, ln: str, lr: float, wu: int) -> list:
+    """Runs for one LN-placement x (lr, warmup) cell; the (3e-3, 50) cell reuses the ablation runs."""
+    if (lr, wu) == (3e-3, 50):
+        prefix = "abl_rope_s" if ln == "pre" else "abl_postln_s"
+    else:
+        prefix = f"lnsweep_{ln}_" + f"lr{lr:.0e}_wu{wu}".replace("-0", "-") + "_s"
+    return [r for k, r in sorted(runs.items()) if k.startswith(prefix)]
+
+
+def stalled(r: dict, threshold: float = 5.0, at_step: int = 200) -> bool:
+    """A run 'stalled' if its validation loss is still above `threshold` nats at step `at_step`.
+
+    5.0 nats is well below the unigram plateau (~5.7) and well above every non-stalled run at
+    step 200 (~4.2), so the classification does not hinge on the exact threshold.
+    """
+    return any(s == at_step and v > threshold for s, v in zip(r["step"], r["val_loss"]))
+
+
+def ln_sweep(runs: dict, summary: dict) -> None:
+    rows = []
+    for lr, wu in SWEEP_CELLS:
+        for ln in ("pre", "post"):
+            rs = sweep_runs(runs, ln, lr, wu)
+            if not rs:
+                continue
+            b = [r["best_val_loss"] for r in rs]
+            rows.append({"ln": ln, "lr": lr, "warmup": wu, "n": len(rs), "best_vals": b,
+                         "mean": float(np.mean(b)), "sd": float(np.std(b, ddof=1)) if len(b) > 1 else float("nan"),
+                         "n_stalled": sum(stalled(r) for r in rs)})
+    if not rows:
+        return
+    summary["ln_sweep"] = rows
+    with open(RES / "ln_sweep.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["ln", "lr", "warmup", "n_seeds", "best_val_mean", "best_val_sd", "n_stalled", "best_vals"])
+        for r in rows:
+            w.writerow([r["ln"], r["lr"], r["warmup"], r["n"], round(r["mean"], 4), round(r["sd"], 4),
+                        r["n_stalled"], " ".join(f"{v:.4f}" for v in r["best_vals"])])
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.8))
+    for ln, color, dx in (("pre", ORANGE, -0.15), ("post", BLUE, 0.15)):
+        for i, (lr, wu) in enumerate(SWEEP_CELLS):
+            row = next((r for r in rows if r["ln"] == ln and r["lr"] == lr and r["warmup"] == wu), None)
+            if row is None:
+                continue
+            ax.plot([i + dx] * row["n"], row["best_vals"], "o", color=color, ms=5, alpha=0.8,
+                    label=f"{ln}-LN" if i == 0 else None)
+            ax.plot([i + dx - 0.1, i + dx + 0.1], [row["mean"]] * 2, color=color, lw=2)
+    ax.set_xticks(range(len(SWEEP_CELLS)), [f"lr {lr:g}\nwarmup {wu}" for lr, wu in SWEEP_CELLS], fontsize=8)
+    ax.set_ylabel("best validation loss (nats/token)")
+    ax.set_title("LN placement vs peak lr and warmup (dots: seeds, line: mean)", fontsize=9.5)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(FIG / "ln_sweep.png")
+    plt.close(fig)
+
+    # Failure analysis: validation loss and pre-clip gradient norm in the original setting.
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.6))
+    for ln, color in (("pre", ORANGE), ("post", BLUE)):
+        for r in sweep_runs(runs, ln, 3e-3, 50):
+            lab = f"{ln}-LN seed {r['train']['seed']}"
+            ls = ":" if stalled(r) else "-"
+            axes[0].plot(r["step"], r["val_loss"], ls, color=color, lw=1.2, label=lab)
+            if r.get("grad_norm_mean"):
+                axes[1].plot(r["step"][1:], r["grad_norm_mean"][1:], ls, color=color, lw=1.2, label=lab)
+    axes[0].axhline(summary["shakespeare_unigram_entropy"], color=GRAY, lw=0.8, ls="--")
+    axes[0].text(1000, summary["shakespeare_unigram_entropy"] + 0.05, "unigram entropy", ha="right",
+                 fontsize=7, color=GRAY)
+    axes[0].set(xlabel="step", ylabel="validation loss", title="lr 3e-3, warmup 50 (dotted: stalled)")
+    axes[1].set(xlabel="step", ylabel="mean pre-clip gradient norm", yscale="log",
+                title="gradient norm (seed-2 runs log it)")
+    axes[0].legend(fontsize=7)
+    axes[1].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(FIG / "postln_failure.png")
+    plt.close(fig)
 
 
 def kvcache(summary: dict) -> None:
@@ -163,7 +277,9 @@ if __name__ == "__main__":
     summary: dict = {}
     loss_curves(runs, summary)
     scaling(runs, summary)
+    summary["shakespeare_unigram_entropy"] = unigram_entropy("shakespeare")
     ablations(runs, summary)
+    ln_sweep(runs, summary)
     kvcache(summary)
     (RES / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps({k: v for k, v in summary.items() if k != "kvcache"}, indent=1))

@@ -7,3 +7,4 @@ checkpoints/
 *.egg-info/
 checkpoints_log.txt
 kv_log.txt
+p2_log*.txt
