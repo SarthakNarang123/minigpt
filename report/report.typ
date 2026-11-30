@@ -179,8 +179,11 @@ sweep (less than one pass over the data) I report the final loss.
   caption: [Hyperparameters. The seed controls initialization and batch order; validation batches are identical across seeds.],
 ) <tab-hparams>
 
-*Compute.* All #n-runs training runs together took #total-cpu-h CPU-hours of wall-clock time on a
-laptop CPU (Intel Tiger Lake, 4 cores / 8 threads) that was shared with other training jobs.
+*Compute.* The #n-runs training runs add up to #total-cpu-h hours of per-run wall-clock time on a
+laptop CPU (Intel Tiger Lake, 4 cores / 8 threads) that was shared with other training jobs. Phase-2
+runs used a single thread each, two at a time. 14 of the 16 took 10 to 11 minutes. The two runs in
+progress overnight each recorded 294 minutes, which points to the machine sleeping or being heavily
+loaded, so the total above overstates the compute actually needed.
 Throughput numbers are therefore unreliable *between* runs and are not used for any conclusion.
 
 #include "results.typ"
