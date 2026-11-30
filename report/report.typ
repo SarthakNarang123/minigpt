@@ -194,7 +194,7 @@ Throughput numbers are therefore unreliable *between* runs and are not used for 
   positions in particular might close some of their gap with RoPE given more steps or data.
 - *Seeds.* Three seeds per configuration give a rough spread, not a confidence interval. A 95%
   $t$-interval with $n = 3$ is about $plus.minus 2.5$ standard deviations wide. Where the
-  differences between configurations are 10 to 30 times the seed spread (positional encoding) this
+  differences between configurations are 5 to 25 times the seed spread (positional encoding) this
   does not matter. For the head-count comparison it means "no detectable effect", not "no effect".
 - *Scaling fit.* Five points, one seed each, a fixed token budget and no irreducible-loss term
   (@sec-scaling). The exponent is a description of this sweep, not a law.
@@ -291,11 +291,11 @@ thread counts can change floating-point summation order and so the exact numbers
 )
 
 #figure(
-  table(columns: 6, align: (left, right, right, center, right, left),
-    table.header([*LN*], [*peak lr*], [*warmup*], [*stalled*], [*mean*], [*per-seed best val loss*]),
-    ..for r in sweep { (r.ln + "-LN", r.lr, r.wu, r.stalled + " / " + r.n, r.mean, r.vals) },
+  table(columns: 6, align: (left, right, right, center, center, left),
+    table.header([*LN*], [*peak lr*], [*warmup*], [*stalled*], [*plateau steps*], [*per-seed best val loss*]),
+    ..for r in sweep { (r.ln + "-LN", r.lr, r.wu, r.stalled + " / " + r.n, r.plateau, r.vals) },
   ),
-  caption: [All LayerNorm-placement sweep runs (`results/ln_sweep.csv`). "Stalled" means the validation loss was still above 5.0 nats at step 200.],
+  caption: [All LayerNorm-placement sweep runs (`results/ln_sweep.csv`). "Plateau steps" is the number of training steps each seed spent flat at the unigram-entropy plateau (@sec-ln-results); a run with any plateau counts as stalled.],
 )
 
 = Generated samples
@@ -306,4 +306,19 @@ tokens per sample, KV cache on.
 #{
   set text(8pt)
   raw(read("../results/samples.md"), block: true)
+}
+
+= Additional figures and code
+
+#figure(image("../results/figures/ablation_curves.png", width: 80%),
+  caption: [Validation curves of every ablation variant (seed 0). The post-LN curve is the run that
+  stalled for 350 steps.],
+)
+
+The hand-derived attention backward pass (`src/minigpt/manual_attention.py`), reproduced in full
+because @sec-backward derives it line by line:
+
+#{
+  set text(8pt)
+  raw(read("../src/minigpt/manual_attention.py"), lang: "python", block: true)
 }

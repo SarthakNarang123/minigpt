@@ -68,7 +68,7 @@ def main() -> None:
         sweep.append({"ln": row["ln"], "lr": f"{float(row['lr']):g}", "wu": row["warmup"], "n": row["n_seeds"],
                       "mean": f(float(row["best_val_mean"])),
                       "sd": "–" if row["best_val_sd"] == "nan" else f(float(row["best_val_sd"])),
-                      "stalled": row["n_stalled"], "vals": ", ".join(row["best_vals"].split())})
+                      "stalled": row["n_stalled"], "plateau": ", ".join(row["plateau_steps"].split()), "vals": ", ".join(row["best_vals"].split())})
     out["sweep"] = sweep
     post = [r for r in sweep if r["ln"] == "post"]
     out["post-stalled-total"] = str(sum(int(r["stalled"]) for r in post))
@@ -76,6 +76,20 @@ def main() -> None:
     out["pre-stalled-total"] = str(sum(int(r["stalled"]) for r in sweep if r["ln"] == "pre"))
     out["pre-runs-total"] = str(sum(int(r["n"]) for r in sweep if r["ln"] == "pre"))
 
+    # Gradient norms around the plateau of the seed-2 post-LN run vs the seed-2 pre-LN run.
+    # grad_norm_mean[i] is the mean pre-clip norm over the interval ending at step[i].
+    ps, rs2 = runs["abl_postln_s2"], runs["abl_rope_s2"]
+    i_flat = ps["step"].index(100)  # interval 50-100: on the plateau
+    out["gn-stall"] = f(ps["grad_norm_mean"][i_flat], 2)
+    out["gn-pre-same"] = f(rs2["grad_norm_mean"][i_flat], 2)
+    out["gn-escape"] = f(ps["grad_norm_mean"][i_flat + 1], 2)
+    out["gn-escape-max"] = f(ps["grad_norm_max"][i_flat + 1], 2)
+    out["s2-plateau-loss"] = f(ps["val_loss"][i_flat], 2)
+    cells = {(r["ln"], r["lr"], r["wu"]): r for r in sweep}
+    out["post-wu300-mean"] = cells[("post", "0.003", "300")]["mean"]
+    out["pre-wu300-mean"] = cells[("pre", "0.003", "300")]["mean"]
+    out["post-wu50-stalled"] = cells[("post", "0.003", "50")]["stalled"]
+    out["post-wu50-plateaus"] = cells[("post", "0.003", "50")]["plateau"]
     # Plateau of the stalled original post-LN run.
     r0 = runs["abl_postln_s0"]
     plateau = [v for s, v in zip(r0["step"], r0["val_loss"]) if 50 <= s <= 250]

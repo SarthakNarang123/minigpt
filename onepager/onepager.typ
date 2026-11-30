@@ -60,15 +60,15 @@
   #op-section("Measured (real text, CPU)")[
     #measured(columns: (1fr, auto), align: (left, right),
       header: ("Result", "Value"),
-      [Val loss, 57k → 2.67M non-emb. params], [#scale-loss-first → #scale-loss-last nats],
+      [Val loss, 57k → 2.67M params], [#scale-loss-first → #scale-loss-last nats],
       [Power-law exponent $alpha$ (5 pts, flagged)], [#alpha-fit],
-      [RoPE vs learned vs none (3 seeds)], [#abl.rope.mean / #abl.learned.mean / #abl.nopos.mean],
+      [RoPE / learned / no positions (3 seeds)], [#abl.rope.mean / #abl.learned.mean / #abl.nopos.mean],
       [RoPE gain over learned positions], [#gap-learned nats (s.d. ≤ 0.02)],
       [Head count 1–8, max difference], [#heads-range nats (noise)],
-      [Post-LN runs stalled at unigram plateau], [#post-stalled-total / #post-runs-total],
+      [Post-LN runs stalled (sweep)], [#post-stalled-total / #post-runs-total],
       [Pre-LN runs stalled], [#pre-stalled-total / #pre-runs-total],
       [Baseline bits per byte (Shakespeare)], [#abl.rope.bpb],
-      [KV-cache speed-up at 511 tokens], [#kv-speedup-min-long–#kv-speedup-max×, identical output],
+      [KV-cache speed-up at 511 tokens], [#kv-speedup-min-long–#kv-speedup-max× (same output)],
     )
   ]
 
@@ -79,7 +79,13 @@
     caption: [Post-LN vs pre-LN across peak learning rate and warmup.])
 
   #op-section("Findings")[
-    ONEPAGER_LN_FINDING
+    *RoPE* beats learned positions by #gap-learned nats, far more than the seed noise. The
+    head count makes no difference. *Post-LN* with a short warmup stalled at the unigram-entropy
+    plateau in 2 of 3 seeds (the seed with gradient logging escaped with a gradient spike of
+    #gn-escape-max). A 300-step warmup fixed it fully (#post-wu300-mean vs pre-LN
+    #pre-wu300-mean), whereas lowering the learning rate cost accuracy. The KV cache gives the
+    same output and is #kv-speedup-max× faster at 511 tokens; per-step overhead keeps it far
+    below the ideal speed-up of about 250×.
   ]
 ]
 

@@ -12,8 +12,9 @@
 ) <fig-curves>
 
 @fig-curves shows the two regimes the experiments live in. On Shakespeare the 434k-parameter
-baseline reaches a validation loss of #base-final-val nats/token (#abl.rope.bpb bits/byte), while
-its training loss keeps falling to #base-final-train. The gap of about 0.3 nats means the model is
+baseline (seed 0, shown) ends at a validation loss of #base-final-val nats/token, while its training
+loss keeps falling to #base-final-train. Over 3 seeds its best validation loss averages
+#abl.rope.mean nats/token, or #abl.rope.bpb bits/byte. The gap of about 0.3 nats means the model is
 starting to memorize the 411k-token training set after about 5 passes. This is why the ablations
 compare *best* validation loss. On TinyStories the largest model sees only 0.65 of an epoch, so
 every batch is new data. Its train/validation gap is just #xl-train-gap nats, and its validation
@@ -97,8 +98,10 @@ initialization and batch order, but every run is scored on the same validation b
 
 The ordering is unambiguous: *RoPE < learned < none*. RoPE beats learned positions by #gap-learned
 nats, and learned positions beat no positional encoding by #gap-nopos-learned nats. The standard
-deviations across seeds are about 0.01, so these gaps are 10 to 30 times the seed spread, and every
-individual seed preserves the ordering. Two observations:
+deviations across seeds are 0.01 to 0.02. The RoPE–learned gap is more than 10 times that, and the
+learned–none gap about 5 times. Every individual seed preserves the ordering: the worst RoPE seed
+(#abl.rope.max) beats the best learned-position seed (#abl.learned.min), and the worst learned seed
+(#abl.learned.max) beats the best no-position seed (#abl.nopos.min). Two observations:
 
 - *No positional encoding is far from useless.* The loss without any positional signal is
   #abl.nopos.mean, far below the unigram entropy of #unigram-h nats that a model ignoring context
@@ -132,7 +135,51 @@ throughput was too noisy to quantify this.
   Right: mean pre-clipping gradient norm per 50-step interval. Only runs from phase 2 logged it.],
 ) <fig-postln>
 
-LN_SWEEP_TEXT
+*The failure.* In the original ablation setting (peak lr $3 times 10^(-3)$, 50 warmup steps),
+#post-wu50-stalled of 3 post-LN seeds got stuck. Their validation loss dropped from the uniform
+value $ln 1024 approx 6.93$ to about #stall-plateau nats within 50 steps, then stayed flat. That
+value is the unigram entropy of the training tokens (#unigram-h nats), the loss of a model that
+predicts token frequencies and ignores context. As shown in the training-objective section of
+@sec-model, that predictor is a stationary point for the context-free part of the problem.
+Seed 0 sat there for 350 steps and finished at #stall-final nats instead of about 3.55. Seed 2 sat
+there for 50 steps and finished at 3.72. Seed 1 never stalled but still finished behind every
+pre-LN seed. No pre-LN run stalled in any setting (#pre-stalled-total of #pre-runs-total).
+
+*Classifying stalls.* A run counts as stalled if, for at least one 50-step interval, its validation
+loss was within 0.15 nats of the unigram entropy at both ends and changed by less than 0.03. My
+first rule was "loss still above 5.0 at step 200". It wrongly flagged all three post-LN runs with
+lr $10^(-3)$ and 300 warmup steps, which were simply learning slowly (5.88, 5.53, 5.08, … over the
+first evaluations) and never flat. The rule that requires a plateau separates the cases cleanly.
+The number of plateau steps for every run is in `results/ln_sweep.csv`.
+
+*What the gradient norm shows.* The seed-2 runs log the global gradient norm before clipping
+(@fig-postln, right). In the interval where post-LN sat on the plateau (steps 50 to 100) the mean
+norm was #gn-stall, against #gn-pre-same for the pre-LN run in the same interval. The model was in
+a flat region, not diverging. In the next interval, where it escaped, the mean norm jumped to
+#gn-escape and the largest single-step norm was #gn-escape-max, more than 20 times the clipping
+threshold of 1.0. Escape therefore came with large, clipped gradient spikes. This is consistent
+with Xiong et al.'s analysis (@sec-ln): post-LN's gradient path to early layers runs through
+LayerNorm Jacobians and is badly conditioned when the learning rate is high early in training.
+Only one stalled run has gradient logging, so this is an illustration rather than a measured
+regularity. The per-layer breakdown needed to locate the problem is listed as future work.
+
+*The remedy: warmup, not a lower learning rate.* The sweep (@fig-lnsweep, @tab-lnsweep)
+separates the two standard fixes:
+
+- *Longer warmup at the same peak learning rate (300 steps) removes the failure completely.* No
+  post-LN seed stalled. Post-LN reached #post-wu300-mean ± 0.018, statistically indistinguishable
+  from pre-LN in the same setting (#pre-wu300-mean, 1 seed) and from the pre-LN baseline
+  (#abl.rope.mean). At this depth, post-LN is not worse once it is trained stably.
+- *A lower peak learning rate ($10^(-3)$) also prevents stalling, but costs accuracy.* With either
+  warmup, the 1000-step budget is no longer enough to train fully: post-LN reaches 3.87 to 3.91
+  and pre-LN 3.72 to 3.75. In this regime pre-LN is ahead by about 0.13 to 0.19 nats. The pre-LN
+  values are single runs, but the post-LN seeds vary by less than 0.01.
+
+The conclusion matches Xiong et al. (2020) and Liu et al. (2020): post-LN's problem is sensitivity
+to large updates *early* in training. Warmup addresses exactly that and leaves the peak learning
+rate, and so the final quality, untouched. Pre-LN is robust without that tuning, which is why
+modern models use it. The evidence comes from a 3-layer model; deeper post-LN stacks are expected
+to be more fragile, and this was not tested.
 
 #figure(image("../results/figures/ln_sweep.png", width: 78%),
   caption: [Best validation loss for pre-LN and post-LN at each (peak lr, warmup) setting. Dots
