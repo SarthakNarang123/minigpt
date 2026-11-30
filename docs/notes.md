@@ -60,3 +60,36 @@ laptop scale (CPU only, shared with other jobs, torch capped at 3 threads).
 - Longer runs for learned vs RoPE (does the gap close?).
 - Scaling: vary tokens too (2-3 budgets) to separate under-training from capacity; add bits/byte.
 - Profile generation to separate Python overhead from matmul time.
+
+## 2026-11-30: phase 2
+
+### Experiments
+- Third seed for RoPE / learned / none / post-LN, plus a post-LN sweep over peak lr {3e-3, 1e-3}
+  x warmup {50, 300} (3 seeds each, 1 pre-LN control per new cell). Ran as two 1-thread
+  processes (`exp_phase2.py 0|1`) because the CPU was shared with two other projects.
+- Training now logs the pre-clip gradient norm (mean and max per eval interval).
+- Bits per byte: computed from the *exact* bytes of the target tokens in the 20 fixed validation
+  batches (`data.eval_bytes_per_token`), not from the split-average bytes/token.
+
+### Findings
+- With 3 seeds the positional-encoding ordering holds for every seed: RoPE 3.548 ± 0.016,
+  learned 3.800 ± 0.019, none 3.897 ± 0.011.
+- Post-LN at lr 3e-3 / warmup 50: 2 of 3 seeds sat on the unigram-entropy plateau (5.75 nats vs
+  unigram entropy 5.76) for 350 and 50 steps. Seed 2 (the only stalled run with grad logging) had a
+  mean grad norm of 0.27 on the plateau (pre-LN at the same steps: 0.73), then escaped with a
+  max pre-clip norm of 22.5.
+- A 300-step warmup at the same peak lr fixed post-LN completely: 3.540 ± 0.018, same as pre-LN
+  (3.538, 1 seed). Lowering lr to 1e-3 also avoids stalls but under-trains in 1000 steps.
+
+### Mistakes caught
+- First "stalled" rule (val loss > 5.0 at step 200) flagged all three lr 1e-3 / warmup 300 post-LN
+  runs. They were not stuck, just warming up slowly (5.88, 5.53, 5.08, ...). Replaced by a plateau
+  rule: within 0.15 nats of the unigram entropy and changing by < 0.03 over a 50-step interval.
+- A Python `read_text()` without `encoding="utf-8"` on Windows wrote report text as cp1252 and
+  doubled CRs, breaking Typst parsing. All writes now pass the encoding and `newline="\n"`.
+- Two phase-2 runs recorded 294 min of wall time (overnight; the machine likely slept). Per-run wall
+  time is therefore not used as a compute measure anywhere.
+
+### Template note (proposal, not applied)
+- The shared `onepager.typ` table wraps long labels in the "Measured" table. An option to set the
+  first column's width would help. I shortened my labels instead.

@@ -1,31 +1,28 @@
-# STATUS: minigpt, end of phase 1 (2026-11-29)
+# STATUS: minigpt, end of phase 2 (2026-11-30)
 
 Repo: https://github.com/SarthakNarang123/minigpt
 
+## Deliverables
+- Technical report, 27 pages: `report/minigpt-report.pdf` (source `report/report.typ`, `theory.typ`, `results.typ`).
+  Every number is generated from `results/` by `report/make_numbers.py` into `report/numbers.typ`.
+- One-pager with the Core math band: `onepager/minigpt-onepager.pdf` (source `onepager/onepager.typ`).
+- Build: `.venv\Scripts\python experiments\make_figures.py`, `.venv\Scripts\python report\make_numbers.py`,
+  `..\_tools\.venv\Scripts\python report\compile.py`.
+
 ## Works
-- Byte-level BPE tokenizer (own implementation; fast trainer verified against a naive reference).
-- GPT model from basic ops: explicit causal mask, pre/post-LN, GELU MLP, weight tying,
-  RoPE / learned / no positions, preallocated KV cache, top-k and nucleus sampling.
-- Hand-derived attention backward (`src/minigpt/manual_attention.py`), checked against autograd and
-  finite differences; full-model finite-difference spot check.
-- 46 pytest tests pass (`.venv\Scripts\python -m pytest -q`).
-- Data pipeline for TinyShakespeare and TinyStories (validation file, re-split).
+- Byte-level BPE (fast trainer verified against a naive one), from-scratch GPT (explicit mask,
+  pre/post-LN, RoPE/learned/none, weight tying, KV cache, top-k/top-p), hand-derived attention backward.
+- 46 pytest tests pass.
 
-## Headline results (all from `experiments/`, stored in `results/`)
-- Scaling, TinyStories, 5 sizes, fixed 3.1M tokens: val loss 3.41 -> 2.72 for 57k -> 2.67M non-embedding
-  params; power-law fit alpha = 0.059 (s.e. 0.001, 5 points, flagged). `results/scaling.csv`, `results/figures/scaling.png`
-- Ablations, TinyShakespeare, 2 seeds: RoPE 3.557 vs learned 3.810 vs no positions 3.904; heads 1/2/4/8
-  within seed noise; post-LN unstable (one seed stalled, 4.59). `results/ablations.csv`, `results/figures/ablations.png`
-- KV cache: identical greedy outputs; 5.5x (1M params) and 7.1x (3M params) faster at 511 generated
-  tokens. `results/kvcache.json`, `results/figures/kvcache.png`
-- Samples: `results/samples.md`. Loss curves: `results/figures/loss_curves.png`.
+## Headline results (files in `results/`)
+- Scaling (TinyStories, 5 sizes, fixed 3.1M tokens): val loss 3.406 -> 2.720; alpha = 0.059 (5 points, flagged). `scaling.csv`
+- Ablations (Shakespeare, 3 seeds): RoPE 3.548 ± 0.016, learned 3.800 ± 0.019, none 3.897 ± 0.011 nats;
+  heads 1-8 within noise. Baseline 2.267 bits/byte. `ablations.csv`
+- Post-LN sweep: 2/12 post-LN runs stalled on the unigram plateau (both at lr 3e-3 / warmup 50); 0/6 pre-LN.
+  Warmup 300 fixes it (3.540 vs pre-LN 3.538). `ln_sweep.csv`, `figures/postln_failure.png`
+- KV cache: identical output, 5.5x / 7.1x faster at 511 tokens. `kvcache.json`
 
-## Left for phase 2
-- More seeds (3-5) on all ablations; post-LN warmup/lr sweep; LN-placement stability study.
-- Longer runs for RoPE vs learned; token-budget dimension in the scaling sweep; bits-per-byte metric.
-- Error bars/CIs in figures once seeds >= 3; generation profiling.
-- Technical report (25-40 pages) and one-pager.
-
-## Notes
-- Checkpoints (`checkpoints/`) and data (`data/`) are gitignored; rerun scripts to regenerate.
-- All timings were taken on a CPU shared with other jobs (3 torch threads).
+## Left for phase 3 / future
+- Token-budget axis for the scaling sweep; deeper post-LN and per-layer gradient norms; longer RoPE vs learned runs;
+  generation profiling.
+- Website content.
