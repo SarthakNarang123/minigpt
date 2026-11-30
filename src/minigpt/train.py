@@ -76,9 +76,11 @@ def train(
                    for _ in range(train_cfg.eval_batches)]
     g_train = torch.Generator().manual_seed(train_cfg.seed)
 
-    hist = {"step": [], "train_loss": [], "val_loss": [], "elapsed_s": [], "lr": []}
+    hist = {"step": [], "train_loss": [], "val_loss": [], "elapsed_s": [], "lr": [],
+            "grad_norm_mean": [], "grad_norm_max": []}
     tokens_per_step = train_cfg.batch_size * model_cfg.block_size
     running, n_running = 0.0, 0
+    gn_sum, gn_max = 0.0, 0.0  # pre-clipping gradient norm statistics over the eval interval
     t0 = time.perf_counter()
     train_time = 0.0  # excludes evaluation time, for throughput
     for step in range(train_cfg.steps + 1):
@@ -90,9 +92,11 @@ def train(
             hist["val_loss"].append(val)
             hist["elapsed_s"].append(time.perf_counter() - t0)
             hist["lr"].append(lr_at(step, train_cfg))
+            hist["grad_norm_mean"].append(gn_sum / n_running if n_running else float("nan"))
+            hist["grad_norm_max"].append(gn_max if n_running else float("nan"))
             if log:
                 print(f"step {step:5d} | train {tr:.4f} | val {val:.4f} | {time.perf_counter() - t0:6.0f}s", flush=True)
-            running, n_running = 0.0, 0
+            running, n_running, gn_sum, gn_max = 0.0, 0, 0.0, 0.0
             if not math.isfinite(val):
                 break
         if step == train_cfg.steps:
@@ -104,11 +108,14 @@ def train(
         _, loss = model(x, y)
         opt.zero_grad(set_to_none=True)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
+        # clip_grad_norm_ returns the total norm *before* clipping; logged for stability analysis.
+        gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip).item()
         opt.step()
         train_time += time.perf_counter() - ts
         running += loss.item()
         n_running += 1
+        gn_sum += gnorm
+        gn_max = max(gn_max, gnorm)
 
     hist["final_val_loss"] = hist["val_loss"][-1]
     hist["best_val_loss"] = float(np.nanmin(hist["val_loss"]))
