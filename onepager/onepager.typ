@@ -83,12 +83,25 @@
     head count makes no difference. *Post-LN* with a short warmup stalled at the unigram-entropy
     plateau in 2 of 3 seeds (the seed with gradient logging escaped with a gradient spike of
     #gn-escape-max). A 300-step warmup fixed it fully (#post-wu300-mean vs pre-LN
-    #pre-wu300-mean), whereas lowering the learning rate cost accuracy. The KV cache gives the
-    same output and is #kv-speedup-max× faster at 511 tokens; per-step overhead keeps it far
-    below the ideal speed-up of about 250×.
+    #pre-wu300-mean), whereas lowering the learning rate cost accuracy. Per-step overhead keeps the
+    KV-cache speed-up far below the ideal of about 250×.
   ]
 ]
 
+// Generated samples, read verbatim from results/samples.md (top-k 40, temperature 0.8, seed 0).
+#let sample-blocks = read("../results/samples.md").replace("\r", "").split("```text\n").map(b => b.split("```").first())
+// Line breaks are shown as " / " (as when quoting verse) so each sample fits in a few lines.
+#let excerpt(i, n) = sample-blocks.at(i).trim().split("\n").filter(l => l != "").join(" / ").clusters().slice(0, n).join() + " …"
+#block(width: 100%, breakable: false)[
+  #grid(columns: (1fr, 1fr), column-gutter: 6pt,
+    ..((2, "Sample, TinyShakespeare 434k params (unedited, top-k 40, T = 0.8)"), (5, "Sample, TinyStories 3.1M params (unedited, top-k 40, T = 0.8)")).map(((i, title)) =>
+      rect(width: 100%, inset: (x: 5pt, y: 3pt), radius: 2pt, stroke: 0.6pt + op-accent, fill: op-shade)[
+        #set par(justify: false, leading: 0.35em, spacing: 0.3em)
+        #text(7.6pt, weight: "bold", fill: op-accent, title)
+
+        #text(font: "DejaVu Sans Mono", size: 6.4pt, excerpt(i, 175))
+      ]))
+]
 #core-math(
   widths: (1.15fr, 1.05fr, 1.2fr, 0.8fr),
   ($ O = "softmax"((Q K^top) / sqrt(d_h) + M) V, space M_(i j) = cases(0 & j <= i, -infinity & j > i) $,
